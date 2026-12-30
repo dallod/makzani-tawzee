@@ -1,7 +1,7 @@
 import { esc, money, num, download, toast, fmtDateTime } from '../util.js';
 import { exportJSON, importJSON, seedDemo, resetStore } from '../db.js';
 import { setTopbar, confirmDialog, sectionTitle, ICON } from '../ui.js';
-import { recomputeStock } from '../logic.js';
+import { rebuildStock } from '../logic.js';
 
 export function render(root, ctx) {
   const { store, commit, go } = ctx;
@@ -34,11 +34,11 @@ export function render(root, ctx) {
 
     ${sectionTitle('بيانات')}
     <div class="card">
-      <div class="row"><div class="grow s">أصناف</div><div class="amount">${store.items.length}</div></div>
-      <div class="row"><div class="grow s">فواتير شراء</div><div class="amount">${store.purchases.length}</div></div>
+      <div class="row"><div class="grow s">أصناف</div><div class="amount">${store.products.length}</div></div>
+      <div class="row"><div class="grow s">فواتير موزعين</div><div class="amount">${store.receipts.length}</div></div>
       <div class="row"><div class="grow s">فواتير بيع</div><div class="amount">${store.sales.length}</div></div>
       <div class="row"><div class="grow s">محلات / موزعين</div><div class="amount">${store.customers.length} / ${store.suppliers.length}</div></div>
-      <div class="row"><div class="grow s">جرد</div><div class="amount">${store.counts.length}</div></div>
+      <div class="row"><div class="grow s">جرد</div><div class="amount">${store.stockCounts.length}</div></div>
     </div>
 
     ${sectionTitle('أدوات')}
@@ -50,7 +50,7 @@ export function render(root, ctx) {
     </div>
 
     <div class="muted" style="text-align:center; margin-top:14px; line-height:1.7">
-      مخزني للتوزيع — نسخة 1.0<br>
+      اختبار العالمية — نسخة 2.0<br>
       بيفتح من غير نت، وكل البيانات على تليفونك.
     </div>
   `;
@@ -77,7 +77,7 @@ export function render(root, ctx) {
     if (!(await confirmDialog('الاستيراد هيستبدل كل البيانات الحالية باللي في الملف. تحب تكمل؟', { okLabel: 'استيراد', danger: true }))) return;
     try {
       const next = importJSON(text);
-      recomputeStock(next);
+      rebuildStock(next);
       commit();
       toast('اتستوردت');
       go('#/');

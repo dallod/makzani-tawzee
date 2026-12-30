@@ -1,5 +1,5 @@
 // كاش مستقل للتطبيق ده — عشان ميلمسش كاش أي تطبيق تاني على نفس الدومين
-const CACHE = 'makzani-tawzee-v4';
+const CACHE = 'alalamia-test-v5';
 const ASSETS = [
   './',
   'index.html',
@@ -13,7 +13,9 @@ const ASSETS = [
   'js/views/home.js',
   'js/views/items.js',
   'js/views/parties.js',
-  'js/views/invoices.js',
+  'js/views/receipts.js',
+  'js/views/sales.js',
+  'js/views/cash.js',
   'js/views/accounts.js',
   'js/views/count.js',
   'js/views/settings.js',
@@ -29,7 +31,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.indexOf('makzani-tawzee-') === 0 && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.indexOf('alalamia-test-') === 0 || k.indexOf('makzani-tawzee-') === 0) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

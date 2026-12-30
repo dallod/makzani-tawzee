@@ -1,17 +1,19 @@
 import * as db from './db.js';
-import { recomputeStock } from './logic.js';
+import { rebuildStock } from './logic.js';
 import { ICON, setTopbar, closeSheet } from './ui.js';
 import * as home from './views/home.js';
-import * as items from './views/items.js';
+import * as products from './views/items.js';
 import * as parties from './views/parties.js';
-import * as invoices from './views/invoices.js';
+import * as receipts from './views/receipts.js';
+import * as sales from './views/sales.js';
 import * as accounts from './views/accounts.js';
+import * as cash from './views/cash.js';
 import * as count from './views/count.js';
 import * as settings from './views/settings.js';
 
 const root = document.getElementById('view');
 const store = db.load();
-recomputeStock(store);
+rebuildStock(store);
 db.save();
 
 const ctx = {
@@ -28,9 +30,9 @@ function go(hash) {
 
 const TABS = [
   { h: '#/', label: 'الرئيسية', icon: ICON.home, match: [''] },
-  { h: '#/purchases', label: 'الفواتير', icon: ICON.invoice, match: ['purchases', 'sales'] },
-  { h: '#/items', label: 'الأصناف', icon: ICON.box, match: ['items'] },
-  { h: '#/accounts', label: 'الحسابات', icon: ICON.wallet, match: ['accounts', 'parties'] },
+  { h: '#/receipts', label: 'الفواتير', icon: ICON.invoice, match: ['receipts', 'sales'] },
+  { h: '#/products', label: 'الأصناف', icon: ICON.box, match: ['products'] },
+  { h: '#/accounts', label: 'الحسابات', icon: ICON.wallet, match: ['accounts', 'parties', 'cash'] },
   { h: '#/count', label: 'الجرد', icon: ICON.count, match: ['count'] },
 ];
 
@@ -54,16 +56,15 @@ function render() {
   const { parts, params } = parse();
   const [p0, p1, p2, p3] = parts;
   window.scrollTo(0, 0);
-
   try {
     if (!p0) { paintTabs(''); home.render(root, ctx); return; }
 
-    if (p0 === 'items') {
-      paintTabs('items');
-      if (p1 === 'new') items.form(root, ctx, null);
-      else if (p1 && p2 === 'edit') items.form(root, ctx, p1);
-      else if (p1) items.form(root, ctx, p1);
-      else items.list(root, ctx);
+    if (p0 === 'products') {
+      paintTabs('products');
+      if (p1 === 'new') products.form(root, ctx, null);
+      else if (p1 && p2 === 'edit') products.form(root, ctx, p1);
+      else if (p1) products.form(root, ctx, p1);
+      else products.list(root, ctx);
       return;
     }
 
@@ -77,22 +78,30 @@ function render() {
       return;
     }
 
-    if (p0 === 'purchases' || p0 === 'sales') {
-      const kind = p0 === 'purchases' ? 'purchase' : 'sale';
-      paintTabs(p0);
-      if (p1 === 'new') invoices.form(root, ctx, kind, null);
-      else if (p1 && p2 === 'edit') invoices.form(root, ctx, kind, p1);
-      else if (p1) invoices.detail(root, ctx, kind, p1);
-      else invoices.list(root, ctx, kind);
+    if (p0 === 'receipts') {
+      paintTabs('receipts');
+      if (p1 === 'new') receipts.form(root, ctx, null);
+      else if (p1 && p2 === 'edit') receipts.form(root, ctx, p1);
+      else if (p1) receipts.detail(root, ctx, p1);
+      else receipts.list(root, ctx);
+      return;
+    }
+
+    if (p0 === 'sales') {
+      paintTabs('sales');
+      if (p1 === 'new') sales.form(root, ctx, null);
+      else if (p1 && p2 === 'edit') sales.form(root, ctx, p1);
+      else if (p1) sales.detail(root, ctx, p1);
+      else sales.list(root, ctx);
       return;
     }
 
     if (p0 === 'accounts') { paintTabs('accounts'); accounts.render(root, ctx); return; }
+    if (p0 === 'cash') { paintTabs('cash'); cash.render(root, ctx); return; }
 
     if (p0 === 'count') {
       paintTabs('count');
-      if (p1 === 'new') count.list(root, ctx); // الاختيار من نفس الشاشة
-      else if (p1) count.view(root, ctx, p1);
+      if (p1 && p1 !== 'new') count.view(root, ctx, p1);
       else count.list(root, ctx);
       return;
     }
@@ -111,10 +120,6 @@ window.addEventListener('hashchange', render);
 render();
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  });
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
-
-// حفظ قبل ما التطبيق يقفل
 document.addEventListener('visibilitychange', () => { if (document.hidden) db.save(); });

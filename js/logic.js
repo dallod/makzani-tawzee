@@ -100,6 +100,22 @@ export function buildMoves(store) {
     });
   });
 
+  (store.returns || []).forEach((r) => {
+    (r.lines || []).forEach((l) => {
+      const p = productById(store, l.productId);
+      const qty = Math.round((Number(l.qty) || 0) * factorOf(l, p));
+      if (!qty) return;
+      push({
+        id: 'mv_ret_' + r.id + '_' + l.id, date: r.date,
+        productId: l.productId, warehouseId: r.warehouseId || DEFAULT_WAREHOUSE,
+        qty, refType: r.type === 'expiry' ? 'return_expiry' : 'return',
+        refId: r.id, refLineId: l.id,
+        unitCost: Number(unitCostOf(l, p)) || 0,
+        label: (r.type === 'expiry' ? 'مرتجع صلاحية ' : 'مرتجع ') + (r.no || ''),
+      });
+    });
+  });
+
   (store.stockCounts || []).forEach((c) => {
     if (!c.applied) return;
     (c.lines || []).forEach((l) => {
@@ -121,13 +137,25 @@ export function rebuildStock(store) {
   const moves = buildMoves(store);
   const byProduct = new Map();
   (store.products || []).forEach((p) => byProduct.set(p.id, 0));
-  moves.forEach((m) => { if (byProduct.has(m.productId)) byProduct.set(m.productId, byProduct.get(m.productId) + m.qty); });
+  moves.forEach((m) => {
+    if (m.refType === 'return_expiry') return;   // التالف/المنتهي مش مخزون قابل للبيع
+    if (byProduct.has(m.productId)) byProduct.set(m.productId, byProduct.get(m.productId) + m.qty);
+  });
   (store.products || []).forEach((p) => { p.qty = byProduct.get(p.id) || 0; });
   return store;
 }
 
 export function stockOf(store, productId) {
   return (productById(store, productId) || {}).qty || 0;
+}
+
+export function damagedQty(store, productId) {
+  return buildMoves(store).filter((m) => m.productId === productId && m.refType === 'return_expiry')
+    .reduce((a, m) => a + m.qty, 0);
+}
+
+export function damagedValue(store) {
+  return round2((store.products || []).reduce((s, p) => s + damagedQty(store, p.id) * (Number(p.cost) || 0), 0));
 }
 
 export function stockValue(store) {
@@ -169,6 +197,15 @@ export function receiptStockValue(r, store) {
     const p = productById(store, l.productId);
     return s + (Number(l.acceptedQty) || 0) * Math.round((Number(unitCostOf(l, p)) || 0) * 100) / 100;
   }, 0));
+}
+
+export function returnTotal(r, store) {
+  const gross = (r.lines || []).reduce((s, l) => {
+    const p = productById(store, l.productId);
+    const q = Number(l.qty) || 0;
+    return s + Math.round(q * Math.round(unitPriceOf(l, p) * 100) - Math.round((Number(l.disc) || 0) * 100));
+  }, 0);
+  return round2(gross / 100);
 }
 
 export function saleLinesTotal(s, store) {
@@ -256,8 +293,13 @@ export function partyLedger(store, partyType, partyId, refDate = todayISO()) {
   const paidTotal = round2(payments.reduce((s, p) => s + (Number(p.amount) || 0), 0));
   const opening = Number(party && party.opening) || 0;
   const totalDocs = round2(docs.reduce((s, d) => s + d.total, 0));
-  // الرصيد موجب يعني فيه مستحق قايم على الطرف (محل عليه / موزع ليّ)
-  const balance = round2(opening + totalDocs - paidTotal);
+  const returns = (store.returns || []).filter((r) => r.customerId === partyId && partyType === 'customer')
+    .map((r) => ({ id: r.id, no: r.no, date: r.date, type: r.type, total: returnTotal(r, store), refunded: Number(r.refunded) || 0 }))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const totalReturns = round2(returns.reduce((s, r) => s + r.total, 0));
+  const refundedTotal = round2(returns.reduce((s, r) => s + r.refunded, 0));
+  // موجب = مستحق على الطرف (محل عليه / موزع ليّ)
+  const balance = round2(opening + totalDocs - totalReturns - paidTotal + refundedTotal);
   const aging = { d0: 0, d30: 0, d60: 0, d90: 0 };
   docs.forEach((d) => {
     if (d.remaining <= 0.009) return;
@@ -266,27 +308,37 @@ export function partyLedger(store, partyType, partyId, refDate = todayISO()) {
     else if (d.days <= 90) aging.d60 = round2(aging.d60 + d.remaining);
     else aging.d90 = round2(aging.d90 + d.remaining);
   });
-  return { party, docs, payments, paidTotal, totalDocs, opening, balance, aging, overpaid: round2(Math.max(0, paidTotal - (opening + totalDocs))) };
+  return { party, docs, returns, payments, paidTotal, totalDocs, totalReturns, refundedTotal, opening, balance, aging, overpaid: round2(Math.max(0, paidTotal - (opening + totalDocs - totalReturns))) };
 }
 
 export function receivables(store) {
-  let total = 0; const rows = [];
+  let total = 0, positive = 0, credits = 0; const rows = [];
   (store.customers || []).forEach((c) => {
     const l = partyLedger(store, 'customer', c.id);
-    if (l.balance > 0.009) { total = round2(total + l.balance); rows.push({ party: c, balance: l.balance, aging: l.aging }); }
+    if (Math.abs(l.balance) > 0.009) {
+      rows.push({ party: c, balance: l.balance, aging: l.aging });
+      total = round2(total + l.balance);
+      if (l.balance > 0) positive = round2(positive + l.balance);
+      else credits = round2(credits - l.balance);
+    }
   });
   rows.sort((a, b) => b.balance - a.balance);
-  return { total, rows };
+  return { total, positive, credits, rows };
 }
 
 export function payables(store) {
-  let total = 0; const rows = [];
+  let total = 0, positive = 0, credits = 0; const rows = [];
   (store.suppliers || []).forEach((s) => {
     const l = partyLedger(store, 'supplier', s.id);
-    if (l.balance > 0.009) { total = round2(total + l.balance); rows.push({ party: s, balance: l.balance, aging: l.aging }); }
+    if (Math.abs(l.balance) > 0.009) {
+      rows.push({ party: s, balance: l.balance, aging: l.aging });
+      total = round2(total + l.balance);
+      if (l.balance > 0) positive = round2(positive + l.balance);
+      else credits = round2(credits - l.balance);
+    }
   });
   rows.sort((a, b) => b.balance - a.balance);
-  return { total, rows };
+  return { total, positive, credits, rows };
 }
 
 // ---------- الخزنة ----------
@@ -514,5 +566,75 @@ export function summary(store) {
     lowStock: lowStock(store),
     draftCounts: (store.stockCounts || []).filter((c) => !c.applied).length,
     products: (store.products || []).length,
+  };
+}
+
+// ---------- تقارير ----------
+export function expenseBreakdown(store) {
+  const map = new Map();
+  (store.cashMovements || []).filter((m) => m.source === 'expense').forEach((m) => {
+    const k = m.category || 'مصاريف متنوعة';
+    map.set(k, round2((map.get(k) || 0) + (Number(m.amount) || 0)));
+  });
+  return [...map.entries()].map(([cat, amount]) => ({ cat, amount })).sort((a, b) => b.amount - a.amount);
+}
+
+export function capitalTotal(store) {
+  return round2((store.cashMovements || [])
+    .filter((m) => m.type === 'in' && (m.source === 'capital' || m.source === 'opening'))
+    .reduce((s, m) => s + (Number(m.amount) || 0), 0));
+}
+
+export function customerReport(store, customerId) {
+  const sales = (store.sales || []).filter((s) => s.customerId === customerId)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const returns = (store.returns || []).filter((r) => r.customerId === customerId)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const payments = (store.payments || []).filter((p) => p.partyType === 'customer' && p.partyId === customerId)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const months = new Set(sales.map((s) => String(s.date).slice(0, 7)));
+  const ordersPerMonth = months.size ? round2(sales.length / months.size) : 0;
+  const gaps = [];
+  for (let i = 1; i < sales.length; i++) gaps.push(daysBetween(sales[i - 1].date, sales[i].date));
+  const avgGap = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null;
+  const expiryReturns = returns.filter((r) => r.type === 'expiry');
+  return {
+    sales, returns, payments, ordersPerMonth, avgGap,
+    lastOrder: sales.length ? sales[sales.length - 1] : null,
+    lastPayment: payments.length ? payments[payments.length - 1] : null,
+    expiryReturns, normalReturns: returns.filter((r) => r.type !== 'expiry'),
+  };
+}
+
+export function expiryReport(store, daysAhead = 30) {
+  const today = todayISO();
+  const rows = [];
+  (store.receipts || []).forEach((r) => (r.lines || []).forEach((l) => {
+    if (!l.expiry) return;
+    const p = productById(store, l.productId);
+    rows.push({
+      productId: l.productId, name: p ? p.name : '', unit: l.unit,
+      qty: Number(l.acceptedQty) || 0, expiry: l.expiry, date: r.date,
+      supplierId: r.supplierId, days: daysBetween(today, l.expiry),
+    });
+  }));
+  rows.sort((a, b) => String(a.expiry).localeCompare(String(b.expiry)));
+  return {
+    rows,
+    expired: rows.filter((x) => x.days < 0),
+    soon: rows.filter((x) => x.days >= 0 && x.days <= daysAhead),
+  };
+}
+
+export function liveSnapshot(store) {
+  const cash = cashBalance(store);
+  const rec = receivables(store);
+  const pay = payables(store);
+  return {
+    cash, rec, pay,
+    stockValue: stockValue(store),
+    damaged: damagedValue(store),
+    products: (store.products || []).length,
+    low: lowStock(store),
   };
 }

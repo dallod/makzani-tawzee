@@ -40,7 +40,7 @@ export function render(root, ctx) {
     <div class="kpis">
       <div class="kpi accent"><div class="lab">مبيعات النهاردة</div><div class="val">${money(s.salesToday)} <small>ج.م</small></div></div>
       <div class="kpi ${s.cashExpected < 0 ? 'red' : ''}"><div class="lab">الخزنة (المفروض)</div><div class="val">${money(s.cashExpected)} <small>ج.م</small></div></div>
-      <div class="kpi green"><div class="lab">مستحق ليّ (محلات)</div><div class="val">${money(s.receivables)} <small>ج.م</small></div></div>
+      <div class="kpi green"><div class="lab">مستحق ليّ (التجار)</div><div class="val">${money(s.receivables)} <small>ج.م</small></div></div>
       <div class="kpi red"><div class="lab">مستحق عليّا (موزعين)</div><div class="val">${money(s.payables)} <small>ج.م</small></div></div>
     </div>
 
@@ -51,8 +51,8 @@ export function render(root, ctx) {
     <div class="fab-row">
       <button class="fab" data-go="#/receipts/new"><span class="ic">${ICON.invoice}</span><b>استلام فاتورة</b><span>من موزع</span></button>
       <button class="fab" data-go="#/sales/new"><span class="ic">${ICON.box}</span><b>فاتورة بيع</b><span>لمحل أو سوبر ماركت</span></button>
-      <button class="fab" data-go="#/count/new"><span class="ic">${ICON.count}</span><b>جرد جديد</b><span>عدّ وقارن</span></button>
-      <button class="fab" data-go="#/accounts"><span class="ic">${ICON.wallet}</span><b>الحسابات</b><span>العجز والمراجعة</span></button>
+      <button class="fab" data-go="#/returns/new"><span class="ic">${ICON.count}</span><b>مرتجع</b><span>عادي أو صلاحية</span></button>
+      <button class="fab" data-go="#/customers"><span class="ic">${ICON.wallet}</span><b>التجار</b><span>حساب كل تاجر</span></button>
     </div>
 
     ${needBackup ? `<div class="notice">${ICON.alert}<div>${daysB === null ? 'ما عملتش نسخة احتياطية لسه.' : `آخر نسخة من ${daysB} يوم.`} بياناتك على المتصفح ده بس — <a href="#/settings">اعمل نسخة</a>.</div></div>` : ''}
@@ -60,7 +60,7 @@ export function render(root, ctx) {
 
     ${overdue.length ? `<div class="card">
       <div class="card-h"><h2>فلوس متأخرة</h2><span class="muted">أكتر من ٦٠ يوم</span></div>
-      ${overdue.slice(0, 4).map((o) => `<div class="row link" data-go="#/parties/${o.kind}/${o.party.id}">
+      ${overdue.slice(0, 4).map((o) => `<div class="row link" data-go="${o.kind === 'customer' ? '#/customers/' : '#/parties/supplier/'}${o.party.id}">
         <div class="grow"><div class="t">${esc(o.party.name)}</div><div class="s">${o.kind === 'supplier' ? 'عليّا للموزع' : 'عند المحل'}</div></div>
         <div class="amount amount-neg">${money(o.amount)}</div>
       </div>`).join('')}

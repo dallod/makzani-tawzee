@@ -1,5 +1,5 @@
 // كاش مستقل للتطبيق ده — عشان ميلمسش كاش أي تطبيق تاني على نفس الدومين
-const CACHE = 'alalamia-test-v5';
+const CACHE = 'alalamia-test-v8';
 const ASSETS = [
   './',
   'index.html',
@@ -18,6 +18,12 @@ const ASSETS = [
   'js/views/cash.js',
   'js/views/accounts.js',
   'js/views/count.js',
+  'js/views/customers.js',
+  'js/views/returns.js',
+  'js/views/reports.js',
+  'js/views/expiry.js',
+  'js/views/live.js',
+  'js/views/more.js',
   'js/views/settings.js',
   'icons/icon-192.png',
   'icons/icon-512.png',

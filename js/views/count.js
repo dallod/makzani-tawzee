@@ -6,7 +6,7 @@ import { approveStockCount } from '../db.js';
 export function list(root, ctx) {
   const { store, go, commit } = ctx;
   const counts = store.stockCounts.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  setTopbar({ title: 'الجرد', sub: 'عدّ وقارن واعرف العجز فين', actions: [{ act: 'new', label: '+ جرد', onClick: start }] });
+  setTopbar({ title: 'الجرد الأسبوعي', sub: 'عدّ فعلي ومقارنة بالبرنامج', actions: [{ act: 'new', label: '+ جرد', onClick: start }] });
 
   root.innerHTML = counts.length ? counts.map((c) => {
     const st = countStats(c);

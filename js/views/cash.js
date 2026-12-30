@@ -1,7 +1,7 @@
 import { esc, money, fmtDate, todayISO, num } from '../util.js';
 import { cashBalance, lastCashCount } from '../logic.js';
 import { setTopbar, openSheet, closeSheet, confirmDialog, toast, badge, emptyState, ICON } from '../ui.js';
-import { recordExpense, deleteCashMovement, recordCashCount } from '../db.js';
+import { recordExpense, deleteCashMovement, recordCashCount, addCapital } from '../db.js';
 
 export function render(root, ctx) {
   const { store, commit, go } = ctx;
@@ -14,7 +14,10 @@ export function render(root, ctx) {
     sub: 'الحركة النقدية',
     back: true,
     onBack: () => go('#/accounts'),
-    actions: [{ act: 'exp', label: '+ مصروف', onClick: addExpense }],
+    actions: [
+      { act: 'cap', label: '+ رأس مال', onClick: addCapitalSheet },
+      { act: 'exp', label: '+ مصروف', onClick: addExpense },
+    ],
   });
 
   root.innerHTML = `
@@ -65,12 +68,26 @@ export function render(root, ctx) {
     };
   };
 
+  function addCapitalSheet() {
+    const sheet = openSheet(`
+      <h2>ضخ رأس مال</h2>
+      <div class="field"><label>المبلغ</label><input id="amt" type="number" inputmode="decimal" step="0.01"></div>
+      <div class="field"><label>ملاحظة</label><input id="note" placeholder="رأس مال أساسي"></div>
+      <button class="btn primary block" id="ok">تسجيل</button>`);
+    sheet.querySelector('#ok').onclick = () => {
+      const amount = num(sheet.querySelector('#amt').value);
+      if (amount <= 0) { toast('اكتب مبلغ صحيح', 'bad'); return; }
+      addCapital({ amount, note: sheet.querySelector('#note').value.trim() || 'ضخ رأس مال' });
+      closeSheet(); commit(); toast('اتسجل'); render(root, ctx);
+    };
+  }
+
   function addExpense() {
     const sheet = openSheet(`
       <h2>مصروف جديد</h2>
       <div class="field"><label>المبلغ</label><input id="amt" type="number" inputmode="decimal" step="0.01"></div>
       <div class="grid2">
-        <div class="field"><label>النوع</label><input id="cat" list="cats" value="نقل"><datalist id="cats"><option>نقل</option><option>عمالة</option><option>إيجار</option><option>كهرباء</option><option>تالف</option><option>مصاريف متنوعة</option></datalist></div>
+        <div class="field"><label>النوع</label><input id="cat" list="cats" value="نقل"><datalist id="cats"><option>مصاريف إضافية</option><option>صيانة عربيات</option><option>مستهلكات</option><option>خصومات</option><option>نقل</option><option>عمالة</option><option>إيجار</option><option>كهرباء</option><option>تالف</option><option>مصاريف متنوعة</option></datalist></div>
         <div class="field"><label>التاريخ</label><input id="date" type="date" value="${todayISO()}"></div>
       </div>
       <div class="field"><label>ملاحظة</label><input id="note"></div>

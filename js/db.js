@@ -24,6 +24,7 @@ export function emptyStore() {
     receipts: [],
     sales: [],
     payments: [],
+    returns: [],
     cashMovements: [],
     cashCounts: [],
     stockCounts: [],
@@ -55,7 +56,7 @@ function normalize(s) {
   const base = emptyStore();
   const out = Object.assign(base, s);
   out.settings = Object.assign(base.settings, s.settings || {});
-  ['warehouses', 'products', 'customers', 'suppliers', 'customerPrices', 'receipts', 'sales', 'payments', 'cashMovements', 'cashCounts', 'stockCounts']
+  ['warehouses', 'products', 'customers', 'suppliers', 'customerPrices', 'receipts', 'sales', 'payments', 'returns', 'cashMovements', 'cashCounts', 'stockCounts']
     .forEach((k) => { if (!Array.isArray(out[k])) out[k] = []; });
   if (!out.warehouses.length) out.warehouses = base.warehouses;
   return out;
@@ -168,9 +169,49 @@ function addCashMovement(m, opts = {}) {
 }
 
 export function recordExpense({ date, amount, cat, note }) {
-  const s = getStore();
   const id = uid('exp');
-  return addCashMovement({ date: date || todayISO(), type: 'out', amount: Number(amount) || 0, source: 'expense', refType: 'expense', refId: id, note: [cat, note].filter(Boolean).join(' — ') });
+  return addCashMovement({
+    date: date || todayISO(), type: 'out', amount: Number(amount) || 0,
+    source: 'expense', category: cat || 'مصاريف متنوعة',
+    refType: 'expense', refId: id, note: [cat, note].filter(Boolean).join(' — '),
+  });
+}
+
+export function addCapital({ date, amount, note }) {
+  return addCashMovement({
+    date: date || todayISO(), type: 'in', amount: Number(amount) || 0,
+    source: 'capital', category: 'رأس المال الأساسي',
+    refType: 'capital', refId: uid('cap'), note: note || 'ضخ رأس مال',
+  });
+}
+
+// ---------- المرتجعات ----------
+export function recordReturn({ date, customerId, type, lines, note, refunded }) {
+  const s = getStore();
+  const id = uid('ret');
+  const doc = {
+    id, no: String((s.returns || []).length + 1), date: date || todayISO(),
+    customerId, type: type === 'expiry' ? 'expiry' : 'normal',
+    lines: (lines || []).map((l) => ({ id: l.id || uid('rl'), ...l })),
+    note: note || '', refunded: Number(refunded) || 0,
+    warehouseId: DEFAULT_WAREHOUSE, createdAt: new Date().toISOString(),
+  };
+  s.returns.push(doc);
+  if (doc.refunded > 0) {
+    addCashMovement({
+      date: doc.date, type: 'out', amount: doc.refunded, source: 'refund',
+      refType: 'return', refId: id, note: 'رد نقدي — مرتجع ' + doc.no,
+    });
+  }
+  save();
+  return doc;
+}
+
+export function deleteReturn(id) {
+  const s = getStore();
+  s.returns = (s.returns || []).filter((r) => r.id !== id);
+  s.cashMovements = s.cashMovements.filter((m) => !(m.source === 'refund' && m.refId === id));
+  save();
 }
 
 export function deleteCashMovement(id) {

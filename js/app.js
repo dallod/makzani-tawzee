@@ -10,6 +10,12 @@ import * as accounts from './views/accounts.js';
 import * as cash from './views/cash.js';
 import * as count from './views/count.js';
 import * as settings from './views/settings.js';
+import * as customers from './views/customers.js';
+import * as returns from './views/returns.js';
+import * as reports from './views/reports.js';
+import * as expiry from './views/expiry.js';
+import * as live from './views/live.js';
+import * as more from './views/more.js';
 
 const root = document.getElementById('view');
 const store = db.load();
@@ -30,10 +36,10 @@ function go(hash) {
 
 const TABS = [
   { h: '#/', label: 'الرئيسية', icon: ICON.home, match: [''] },
-  { h: '#/receipts', label: 'الفواتير', icon: ICON.invoice, match: ['receipts', 'sales'] },
-  { h: '#/products', label: 'الأصناف', icon: ICON.box, match: ['products'] },
+  { h: '#/receipts', label: 'الفواتير', icon: ICON.invoice, match: ['receipts', 'sales', 'returns'] },
+  { h: '#/customers', label: 'التجار', icon: ICON.box, match: ['customers'] },
   { h: '#/accounts', label: 'الحسابات', icon: ICON.wallet, match: ['accounts', 'parties', 'cash'] },
-  { h: '#/count', label: 'الجرد', icon: ICON.count, match: ['count'] },
+  { h: '#/more', label: 'المزيد', icon: ICON.count, match: ['more', 'products', 'count', 'reports', 'expiry', 'live', 'settings'] },
 ];
 
 function paintTabs(active) {
@@ -71,8 +77,9 @@ function render() {
     if (p0 === 'parties') {
       paintTabs('parties');
       if (p1 === 'new') parties.form(root, ctx, null, params);
-      else if (p1 === 'customer' || p1 === 'supplier') {
-        if (p3 === 'edit' || p2 === 'edit') parties.form(root, ctx, p2, new URLSearchParams('type=' + p1));
+      else if (p1 === 'customer') { go('#/customers/' + p2); return; }
+      else if (p1 === 'supplier') {
+        if (p3 === 'edit' || p2 === 'edit') parties.form(root, ctx, p2, new URLSearchParams('type=supplier'));
         else parties.detail(root, ctx, p1, p2);
       } else parties.list(root, ctx, params);
       return;
@@ -95,6 +102,29 @@ function render() {
       else sales.list(root, ctx);
       return;
     }
+
+    if (p0 === 'customers') {
+      paintTabs('customers');
+      if (p1 === 'new') customers.form(root, ctx, null);
+      else if (p1 && p2 === 'edit') customers.form(root, ctx, p1);
+      else if (p1) customers.account(root, ctx, p1);
+      else customers.list(root, ctx);
+      return;
+    }
+
+    if (p0 === 'returns') {
+      paintTabs('returns');
+      if (p1 === 'new') returns.form(root, ctx, null, params);
+      else if (p1 && p2 === 'edit') returns.form(root, ctx, p1, params);
+      else if (p1) returns.detail(root, ctx, p1);
+      else returns.list(root, ctx, params);
+      return;
+    }
+
+    if (p0 === 'reports') { paintTabs('reports'); reports.render(root, ctx); return; }
+    if (p0 === 'expiry') { paintTabs('expiry'); expiry.render(root, ctx); return; }
+    if (p0 === 'live') { paintTabs('live'); live.render(root, ctx); return; }
+    if (p0 === 'more') { paintTabs('more'); more.render(root, ctx); return; }
 
     if (p0 === 'accounts') { paintTabs('accounts'); accounts.render(root, ctx); return; }
     if (p0 === 'cash') { paintTabs('cash'); cash.render(root, ctx); return; }

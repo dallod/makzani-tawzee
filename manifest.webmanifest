@@ -1,0 +1,18 @@
+{
+  "name": "مخزني للتوزيع — مخزون وحسابات",
+  "short_name": "مخزني للتوزيع",
+  "description": "إدارة مخزن توزيع: أصناف، فواتير الموزعين والمحلات، الحسابات والعجز، والجرد.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f6f4",
+  "theme_color": "#0f6b5c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

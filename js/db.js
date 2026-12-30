@@ -138,12 +138,12 @@ export function importJSON(text) {
 export function seedDemo() {
   const s = emptyStore();
   s.settings.businessName = 'مخزن دالو للتوزيع';
-  const mk = (name, code, unit, cost, price, q, min) => ({
-    id: newId('itm'), code, name, unit, cost, price, opening: q, qty: q, minQty: min, cat: 'بقالة',
+  const mk = (name, code, unit, cost, price, q, min, packSize = 1) => ({
+    id: newId('itm'), code, name, unit, cost, price, opening: q, qty: q, minQty: min, cat: 'بقالة', packSize,
   });
   s.items = [
-    mk('أرز مصري فاخر 5 كيلو', '1012', 'شيكارة', 175, 185, 24, 6),
-    mk('سكر ناعم معبأ 1 كيلو', '1025', 'كرتونة', 305, 320, 10, 4),
+    mk('أرز مصري فاخر 5 كيلو', '1012', 'شيكارة', 175, 185, 24, 6, 12),
+    mk('سكر ناعم معبأ 1 كيلو', '1025', 'كرتونة', 305, 320, 10, 4, 1),
     mk('زيت عافية 1 لتر', '1041', 'كرتونة', 520, 540, 8, 3),
     mk('مكرونة إيطالية 400 جم', '1056', 'كرتونة', 230, 245, 12, 5),
     mk('شاي العروسة 250 جم', '1078', 'كرتونة', 590, 610, 6, 2),

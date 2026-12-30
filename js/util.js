@@ -30,6 +30,46 @@ export function qty(n) {
   return Number.isInteger(v) ? String(v) : v.toLocaleString('en-US', { maximumFractionDigits: 3 });
 }
 
+// جمع عربي: 1 كرتونة · كرتونتين · 3 كراتين · 11 كرتونة
+const UNIT_FORMS = {
+  'كرتونة': ['كرتونة', 'كرتونتين', 'كراتين'],
+  'كرتون': ['كرتون', 'كرتونين', 'كراتين'],
+  'شيكارة': ['شيكارة', 'شيكارتين', 'شكاير'],
+  'علبة': ['علبة', 'علبتين', 'علب'],
+  'قطعة': ['قطعة', 'قطعتين', 'قطع'],
+  'جوال': ['جوال', 'جوالين', 'جوالات'],
+  'دستة': ['دستة', 'دستتين', 'دستات'],
+  'كيلو': ['كيلو', 'كيلوين', 'كيلوات'],
+  'لتر': ['لتر', 'لترين', 'لترات'],
+  'شريط': ['شريط', 'شريطين', 'شرايط'],
+  'عبوة': ['عبوة', 'عبوتين', 'عبوات'],
+  'كرتونة كبيرة': ['كرتونة كبيرة', 'كرتونتين كبار', 'كراتين كبيرة'],
+};
+
+export function unitWord(n, unit) {
+  const u = String(unit || '').trim();
+  if (!u) return '';
+  const forms = UNIT_FORMS[u];
+  const a = Math.abs(Number(n) || 0);
+  const i = Math.round(a);
+  if (!forms) return u;
+  if (Math.abs(a - i) > 1e-9) return forms[0];   // 2.5 كرتونة
+  if (i === 2) return forms[1];                  // كرتونتين
+  if (i >= 3 && i <= 10) return forms[2];        // 3 كراتين
+  return forms[0];                               // 0 · 1 · 11+
+}
+
+export function withUnit(n, unit) {
+  const u = String(unit || '').trim();
+  const forms = UNIT_FORMS[u];
+  const w = unitWord(n, unit);
+  const a = Math.abs(Number(n) || 0);
+  const i = Math.round(a);
+  const isTwo = !!forms && Math.abs(a - i) < 1e-9 && i === 2;
+  if (!w) return qty(n);
+  return isTwo ? w : `${qty(n)} ${w}`;
+}
+
 export function todayISO() {
   const d = new Date();
   const off = d.getTimezoneOffset();

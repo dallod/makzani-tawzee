@@ -1,12 +1,37 @@
 // منطق العمل: الأرصدة، الحسابات، تشخيص العجز، الجرد
-import { round2, daysBetween, todayISO } from './util.js';
+import { round2, daysBetween, todayISO, withUnit } from './util.js';
 
 export const KIND = { purchase: 'purchase', sale: 'sale' };
 
 export function lineValue(line, kind) {
   const q = Number(line.qty) || 0;
   const p = kind === 'purchase' ? Number(line.cost) || 0 : Number(line.price) || 0;
-  return round2(q * p);
+  const d = Number(line.disc) || 0;
+  // حساب بالقروش كأرقام صحيحة: (كمية × سعر − خصم) بالقرش
+  return Math.round(q * Math.round(p * 100) - Math.round(d * 100)) / 100;
+}
+
+// رصيد المورد قبل فاتورة معينة (ج سابق على الفاتورة المطبوعة)
+export function supplierBalanceBefore(store, supplierId, inv) {
+  const before = (x) => String(x.date) < String(inv.date)
+    || (String(x.date) === String(inv.date) && String(x.createdAt || '') < String(inv.createdAt || ''));
+  const invs = (store.purchases || []).filter((p) => p.supplierId === supplierId && p.id !== inv.id && before(p));
+  const pays = (store.payments || []).filter((p) => p.partyType === 'supplier' && p.partyId === supplierId && before(p));
+  const sup = (store.suppliers || []).find((s) => s.id === supplierId);
+  const opening = Number(sup && sup.opening) || 0;
+  const totalIn = invs.reduce((a, p) => a + invoiceTotalField(p, 'purchase'), 0);
+  const totalPaid = pays.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+  return round2(opening + totalIn - totalPaid);
+}
+
+export function lineFactor(line) {
+  const f = Number(line.factor);
+  return f > 0 ? f : 1;
+}
+
+// الكمية بالوحدة الأساسية — عشان المخزون
+export function lineBaseQty(line) {
+  return round2((Number(line.qty) || 0) * lineFactor(line));
 }
 
 export function linesTotal(inv, kind) {
@@ -35,8 +60,8 @@ export function recomputeStock(store) {
     if (!byItem.has(itemId)) return;
     byItem.set(itemId, round2(byItem.get(itemId) + d));
   };
-  (store.purchases || []).forEach((p) => (p.lines || []).forEach((l) => add(l.itemId, Number(l.qty) || 0)));
-  (store.sales || []).forEach((s) => (s.lines || []).forEach((l) => add(l.itemId, -(Number(l.qty) || 0))));
+  (store.purchases || []).forEach((p) => (p.lines || []).forEach((l) => add(l.itemId, lineBaseQty(l))));
+  (store.sales || []).forEach((s) => (s.lines || []).forEach((l) => add(l.itemId, -lineBaseQty(l))));
   (store.counts || []).forEach((c) => {
     if (!c.applied) return;
     (c.lines || []).forEach((l) => add(l.itemId, Number(l.diff) || 0));
@@ -289,7 +314,7 @@ export function diagnose(store, opts = {}) {
     else if (ev.t === 'c') (ev.inv.lines || []).forEach((l) => avail.set(l.itemId, (avail.get(l.itemId) || 0) + (Number(l.diff) || 0)));
     else (ev.inv.lines || []).forEach((l) => {
       const a = avail.get(l.itemId) || 0;
-      const q = Number(l.qty) || 0;
+      const q = lineBaseQty(l);
       if (q > a + 0.001) {
         const short = round2(q - Math.max(0, a));
         const k = ev.inv.id + l.itemId;
@@ -304,7 +329,7 @@ export function diagnose(store, opts = {}) {
     push({
       key: 'over_' + o.inv.id + o.itemId, kind: 'oversold', affects: 'stock', severity: 'high', amount: val,
       title: 'بيع أكتر من المتاح',
-      detail: `${invName('sale', o.inv)}: ${it ? it.name : 'صنف'}: بعت ${o.qty} والمتاح كان ${o.avail} — يعني ${o.short} مش مسجل شراؤها. القيمة بالتكلفة ${val.toFixed(2)}.`,
+      detail: `${invName('sale', o.inv)}: ${it ? it.name : 'صنف'}: بعت ${withUnit(o.qty, it ? it.unit : '')} والمتاح كان ${o.avail} — يعني ${o.short} مش مسجل شراؤها. القيمة بالتكلفة ${val.toFixed(2)}.`,
       refs: [{ type: 'sale', id: o.inv.id, label: invName('sale', o.inv) }],
     });
   });

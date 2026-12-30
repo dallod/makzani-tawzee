@@ -1,4 +1,4 @@
-import { esc, money, num, fmtDate, todayISO, round2, uid } from '../util.js';
+import { esc, money, num, fmtDate, todayISO, round2, uid, withUnit } from '../util.js';
 import { countStats, compareCounts, recomputeStock, itemById } from '../logic.js';
 import { setTopbar, emptyState, confirmDialog, toast, badge, sectionTitle, openSheet, closeSheet, ICON } from '../ui.js';
 
@@ -91,7 +91,7 @@ export function view(root, ctx, id) {
       return `<div class="row" data-line="${l.itemId}" style="align-items:center">
         <div class="grow">
           <div class="t">${esc(l.name)}</div>
-          <div class="s">الدفتر ${l.bookQty} ${esc(l.unit || '')}${d !== null && Math.abs(d) > 0.001 ? ` · فرق ${d > 0 ? '+' : ''}${d} (${money(val)})` : ''}</div>
+          <div class="s">الدفتر ${esc(withUnit(l.bookQty, l.unit))}${d !== null && Math.abs(d) > 0.001 ? ` · فرق ${d > 0 ? '+' : '−'}${esc(withUnit(Math.abs(d), l.unit))} (${money(val)})` : ''}</div>
         </div>
         <div style="display:flex; gap:4px; align-items:center">
           <input data-count="${l.itemId}" type="number" inputmode="decimal" step="1" value="${l.countedQty ?? ''}" style="width:82px; text-align:center; padding:8px" placeholder="—">
@@ -109,7 +109,7 @@ export function view(root, ctx, id) {
         const row = inp.closest('.row');
         const d = l.diff;
         const val = round2(d * (Number(l.cost) || 0));
-        row.querySelector('.s').innerHTML = `الدفتر ${l.bookQty} ${esc(l.unit || '')}${l.countedQty !== null && Math.abs(d) > 0.001 ? ` · فرق ${d > 0 ? '+' : ''}${d} (${money(val)})` : ''}`;
+        row.querySelector('.s').innerHTML = `الدفتر ${esc(withUnit(l.bookQty, l.unit))}${l.countedQty !== null && Math.abs(d) > 0.001 ? ` · فرق ${d > 0 ? '+' : '−'}${esc(withUnit(Math.abs(d), l.unit))} (${money(val)})` : ''}`;
         row.querySelector('.s').style.color = l.countedQty !== null && Math.abs(d) > 0.001 ? (d < 0 ? 'var(--red)' : 'var(--green)') : '';
         updateBar();
       };
@@ -121,7 +121,7 @@ export function view(root, ctx, id) {
         l.countedQty = l.bookQty; l.diff = 0;
         const inp = rowsHost.querySelector(`[data-count="${l.itemId}"]`);
         inp.value = l.bookQty;
-        inp.closest('.row').querySelector('.s').innerHTML = `الدفتر ${l.bookQty} ${esc(l.unit || '')}`;
+        inp.closest('.row').querySelector('.s').innerHTML = `الدفتر ${esc(withUnit(l.bookQty, l.unit))}`;
         inp.closest('.row').querySelector('.s').style.color = '';
         updateBar(); commit();
       };
@@ -199,7 +199,7 @@ function summary(root, ctx, count) {
         return `<div class="row link" data-go="#/items/${l.itemId}" style="align-items:flex-start">
           <div class="grow">
             <div class="t">${esc(l.name)}</div>
-            <div class="s" style="white-space:normal">الدفتر ${l.bookQty} · العد ${l.countedQty} · فرق ${l.diff > 0 ? '+' : ''}${l.diff} ${esc(l.unit || '')}
+            <div class="s" style="white-space:normal">الدفتر ${esc(withUnit(l.bookQty, l.unit))} · العد ${esc(withUnit(l.countedQty, l.unit))} · فرق ${l.diff > 0 ? '+' : '−'}${esc(withUnit(Math.abs(l.diff), l.unit))}
             ${lastPur ? `<br>آخر استلام: فاتورة ${esc(lastPur.no || '')} في ${fmtDate(lastPur.date)}` : ''}
             ${lastSale ? ` · آخر بيع: ${fmtDate(lastSale.date)}` : ''}</div>
           </div>

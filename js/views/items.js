@@ -57,7 +57,12 @@ export function form(root, ctx, id) {
         </div>
       </div>
       <div class="grid2">
-        <div class="field"><label>سعر الشراء (للوحدة)</label><input id="cost" type="number" inputmode="decimal" step="0.01" value="${it ? it.cost : ''}"></div>
+        <div class="field"><label>الوحدات في الكرتونة</label><input id="packSize" type="number" inputmode="numeric" step="1" value="${it ? (it.packSize || 1) : 1}">
+          <div class="hint">لو الصنف بيتوزع بالكرتونة: الكرتونة فيها كام ${esc(it ? it.unit || 'وحدة' : 'وحدة')}؟</div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>سعر الشراء (للوحدة الأساسية)</label><input id="cost" type="number" inputmode="decimal" step="0.01" value="${it ? it.cost : ''}"></div>
         <div class="field"><label>سعر البيع</label><input id="price" type="number" inputmode="decimal" step="0.01" value="${it ? it.price : ''}"></div>
       </div>
       <div class="grid2">
@@ -99,6 +104,7 @@ export function form(root, ctx, id) {
       price: num(root.querySelector('#price').value),
       opening: num(root.querySelector('#opening').value),
       minQty: num(root.querySelector('#minQty').value),
+      packSize: Math.max(1, Math.round(num(root.querySelector('#packSize').value, 1)) || 1),
       cat: 'بقالة',
     };
     if (it) {

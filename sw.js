@@ -1,5 +1,5 @@
 // كاش مستقل للتطبيق ده — عشان ميلمسش كاش أي تطبيق تاني على نفس الدومين
-const CACHE = 'makzani-tawzee-v1';
+const CACHE = 'makzani-tawzee-v4';
 const ASSETS = [
   './',
   'index.html',

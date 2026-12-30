@@ -152,7 +152,6 @@ export function view(root, ctx, id) {
       count.appliedAt = new Date().toISOString();
       recomputeStock(store);
       commit();
-      toast('اتعتمد — الأرصدة اتظبطت');
       go('#/count/' + count.id);
     };
   };
@@ -220,8 +219,9 @@ function summary(root, ctx, count) {
 
     <div class="btn-row">
       <button class="btn" style="flex:1" id="print">طباعة الجرد</button>
-      <button class="btn danger" id="del">حذف</button>
+      <button class="btn" style="flex:1" id="unapply">إلغاء الاعتماد</button>
     </div>
+    <button class="btn danger block" id="del" style="margin-bottom:14px">حذف الجرد</button>
   `;
 
   root.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
@@ -236,8 +236,24 @@ function summary(root, ctx, count) {
     <p>قيمة النقص: ${money(st.shortageValue)} · قيمة الزيادة: ${money(st.surplusValue)}</p></body></html>`);
     w.document.close(); setTimeout(() => w.print(), 400);
   };
+  root.querySelector('#unapply').onclick = async () => {
+    const ok = await confirmDialog('هيتم إلغاء الاعتماد: أرصدة الأصناف ترجع زي ما كانت قبل الجرد، والجرد يرجع مسودة تقدر تعدّلها وتعتمده تاني.', { okLabel: 'إلغاء الاعتماد' });
+    if (!ok) return;
+    count.applied = false;
+    count.appliedAt = null;
+    count.lines.forEach((l) => { l.diff = 0; });
+    recomputeStock(store);
+    // تحديث رصيد الدفتر على الوضع الحالي بعد الرجوع
+    count.lines.forEach((l) => {
+      const it = itemById(store, l.itemId);
+      l.bookQty = it ? Number(it.qty) || 0 : l.bookQty;
+    });
+    ctx.commit();
+    toast('اتلغى الاعتماد — الجرد رجع مسودة');
+    go('#/count/' + count.id);
+  };
   root.querySelector('#del').onclick = async () => {
-    if (!(await confirmDialog('تحذف الجرد؟ الأرصدة مش هتتغير لأن الجرد معتمد بالفعل — التعديل بيتم من الأصناف.', { okLabel: 'حذف', danger: true }))) return;
+    if (!(await confirmDialog('تحذف الجرد نهائيًا؟ أرصدة الأصناف هتفضل زي ما هي دلوقتي — الحذف بيمسح سجل الجرد بس.', { okLabel: 'حذف', danger: true }))) return;
     store.counts = store.counts.filter((c) => c.id !== count.id);
     ctx.commit();
     go('#/count');

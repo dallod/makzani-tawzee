@@ -50,11 +50,11 @@ export function render(root, ctx) {
         <div class="val">${money(s.cashExpected)} <small>ج.م</small></div>
       </div>
       <div class="kpi green">
-        <div class="lab">مستحق ليّ عند المحلات</div>
+        <div class="lab">مستحق ليّ (محلات)</div>
         <div class="val">${money(s.receivables)} <small>ج.م</small></div>
       </div>
       <div class="kpi red">
-        <div class="lab">مستحق عليّا للموزعين</div>
+        <div class="lab">مستحق عليّا (موزعين)</div>
         <div class="val">${money(s.payables)} <small>ج.م</small></div>
       </div>
     </div>

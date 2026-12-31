@@ -1,5 +1,5 @@
 import { esc, money, fmtDate, todayISO, num, round2, uid, withUnit } from '../util.js';
-import { productById, partyById, unitOf, unitPriceOf, factorOf, returnTotal, DEFAULT_WAREHOUSE } from '../logic.js';
+import { productById, partyById, unitOf, unitPriceOf, factorOf, returnTotal, rebuildStock, DEFAULT_WAREHOUSE } from '../logic.js';
 import { setTopbar, emptyState, confirmDialog, toast, badge, ICON } from '../ui.js';
 import { recordReturn, deleteReturn } from '../db.js';
 
@@ -209,7 +209,7 @@ export function form(root, ctx, id, params) {
       })),
       note: draft.note || '', refunded: ref,
     });
-    commit();
+    rebuildStock(store); commit();
     toast(draft.type === 'expiry' ? 'اتسجل مرتجع صلاحية — للعزل في التالف' : 'اتسجل مرتجع — رجع للمخزون');
     go('#/returns');
   };
@@ -254,6 +254,6 @@ export function detail(root, ctx, id) {
   root.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
   root.querySelector('#del').onclick = async () => {
     if (!(await confirmDialog('تحذف المرتجع؟ المخزون والحساب هيتظبطوا.', { okLabel: 'حذف', danger: true }))) return;
-    deleteReturn(r.id); commit(); toast('اتحذف'); go('#/returns');
+    deleteReturn(r.id); rebuildStock(store); commit(); toast('اتحذف'); go('#/returns');
   };
 }

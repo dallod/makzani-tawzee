@@ -1,5 +1,5 @@
 // كاش مستقل للتطبيق ده — عشان ميلمسش كاش أي تطبيق تاني على نفس الدومين
-const CACHE = 'alalamia-test-v8';
+const CACHE = 'alalamia-test-v10';
 const ASSETS = [
   './',
   'index.html',

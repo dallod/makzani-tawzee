@@ -154,6 +154,45 @@ export function damagedQty(store, productId) {
     .reduce((a, m) => a + m.qty, 0);
 }
 
+// كارت الصنف: حركات صنف واحد برصيد متحرك (مرتجع الصلاحية ظاهر لكن مش بيغير الرصيد القابل للبيع)
+export function productCard(store, productId) {
+  const product = productById(store, productId) || null;
+  const moves = buildMoves(store).filter((m) => m.productId === productId);
+  let balance = 0;
+  let inQty = 0;
+  let outQty = 0;
+  let damagedQtyTotal = 0;
+  const rows = moves.map((m) => {
+    const qty = Number(m.qty) || 0;
+    const damaged = m.refType === 'return_expiry';
+    if (damaged) {
+      damagedQtyTotal += qty;
+    } else {
+      balance += qty;
+      if (qty > 0) inQty += qty;
+      else if (qty < 0) outQty += Math.abs(qty);
+    }
+    return {
+      date: m.date,
+      label: m.label || '',
+      refType: m.refType,
+      refId: m.refId,
+      qty,
+      balance,
+      unitCost: Number(m.unitCost) || 0,
+      value: round2(qty * (Number(m.unitCost) || 0)),
+      damaged,
+    };
+  });
+  const closing = balance;
+  const closingValue = round2(closing * (Number(product && product.cost) || 0));
+  return {
+    product,
+    rows,
+    totals: { inQty, outQty, damagedQty: damagedQtyTotal, closing, closingValue },
+  };
+}
+
 export function damagedValue(store) {
   return round2((store.products || []).reduce((s, p) => s + damagedQty(store, p.id) * (Number(p.cost) || 0), 0));
 }

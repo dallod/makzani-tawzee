@@ -1,5 +1,5 @@
 import { esc, money, num, download, toast, fmtDateTime } from '../util.js';
-import { exportJSON, importJSON, seedDemo, resetStore } from '../db.js';
+import { exportJSON, importJSON, seedDemo, resetStore, SCHEMA, getStorageStatus, listBackups, restoreBackup } from '../db.js';
 import { setTopbar, confirmDialog, sectionTitle, ICON } from '../ui.js';
 import { rebuildStock } from '../logic.js';
 
@@ -7,6 +7,8 @@ export function render(root, ctx) {
   const { store, commit, go } = ctx;
   const s = store.settings;
   const daysSince = s.lastBackup ? Math.floor((Date.now() - new Date(s.lastBackup).getTime()) / 86400000) : null;
+  const st = getStorageStatus();
+  const backups = listBackups();
 
   setTopbar({ title: 'الإعدادات', back: false });
 
@@ -17,6 +19,14 @@ export function render(root, ctx) {
         <div class="hint">ده أساس مطابقة الصندوق في الحسابات.</div>
       </div>
       <button class="btn primary block" id="save">حفظ</button>
+    </div>
+
+    ${sectionTitle('إصدار البيانات')}
+    <div class="card">
+      <div class="row"><div class="grow s">إصدار شكل البيانات</div><div class="amount">v${SCHEMA}</div></div>
+      <div class="row"><div class="grow s">آخر ترحيل</div><div class="amount">${(store.meta && store.meta.migratedFrom ? `v${store.meta.migratedFrom} → v${SCHEMA}` : (st.report && st.report.ok && st.report.from !== st.report.to ? `v${st.report.from} → v${st.report.to}` : '—'))}</div></div>
+      ${backups.length ? `<div class="hint">نسخة خام محفوظة قبل الترقية — لو أي رقم طلع غلط، استرجعها وترجع زي ما كانت:</div>
+        ${backups.map((b) => `<div class="row"><div class="grow s">${esc(b.version ? 'نسخة v' + b.version + ' قبل الترقية' : 'بيانات محفوظة')} · ${Math.max(1, Math.round(b.size / 1024))} ك.ب</div><button class="btn sm" data-restore="${esc(b.key)}">استرجاع</button></div>`).join('')}` : ''}
     </div>
 
     ${sectionTitle('النسخة الاحتياطية')}
@@ -50,7 +60,7 @@ export function render(root, ctx) {
     </div>
 
     <div class="muted" style="text-align:center; margin-top:14px; line-height:1.7">
-      اختبار العالمية — نسخة 2.0<br>
+      اختبار العالمية — نسخة 3.0<br>
       بيفتح من غير نت، وكل البيانات على تليفونك.
     </div>
   `;
@@ -70,6 +80,17 @@ export function render(root, ctx) {
   };
 
   root.querySelector('#imp').onclick = () => root.querySelector('#file').click();
+
+  root.querySelectorAll('[data-restore]').forEach((b) => (b.onclick = async () => {
+    if (!(await confirmDialog('الاسترجاع هيستبدل البيانات الحالية بالنسخة القديمة. تحب تكمل؟', { okLabel: 'استرجع', danger: true }))) return;
+    try {
+      const next = restoreBackup(b.getAttribute('data-restore'));
+      rebuildStock(next);
+      commit();
+      toast('اترجع');
+      go('#/');
+    } catch (err) { toast(err.message || 'مقدرتش أرجع النسخة', 'bad'); }
+  }));
   root.querySelector('#file').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;

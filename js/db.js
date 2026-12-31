@@ -3,7 +3,11 @@ import { uid, todayISO, round2 } from './util.js';
 import { partyDocs, partyLedger, allocateFIFO, cashBalance, DEFAULT_WAREHOUSE } from './logic.js';
 
 const KEY = 'makzani_dist_v1';       // نفس المفتاح: بنرحّل البيانات القديمة بدل ما نضيعها
-const SCHEMA = 2;
+export const SCHEMA = 3;             // إصدار شكل البيانات المخزّنة — بيتزوّد بخطوة ترحيل لكل نسخة
+export const APP_VERSION = '3.0';
+const BACKUP_PREFIX = KEY + '__premigration_v';   // نسخة خام من البيانات قبل أي ترحيل
+const LASTGOOD_KEY = KEY + '__lastgood';          // آخر نسخة سليمة اتقرأت
+const CORRUPT_PREFIX = KEY + '__corrupt_';        // بيانات مش سليمة — بتتحفظ مش بتتمسح
 
 export function emptyStore() {
   return {
@@ -32,48 +36,269 @@ export function emptyStore() {
 }
 
 let cache = null;
+let lock = null;         // {reason, storedVersion, message} — بنمنع الكتابة فوق بيانات مش بتاعتنا
+let lastReport = null;   // نتيجة آخر قراءة/ترحيل/استيراد
+
+export function detectVersion(parsed) {
+  if (!parsed || typeof parsed !== 'object') return 0;
+  const v = Number(parsed.v);
+  if (Number.isInteger(v) && v >= 1) return v;
+  if (Array.isArray(parsed.products)) return 2;   // نسخة 2 من غير رقم إصدار
+  if (Array.isArray(parsed.items)) return 1;      // النسخة الأولى القديمة
+  return 0;
+}
+
+function backupRaw(from, raw) {
+  try {
+    localStorage.setItem(BACKUP_PREFIX + from, raw);
+    localStorage.setItem(LASTGOOD_KEY, raw);
+  } catch (e) { console.warn('مقدرتش أحفظ نسخة قبل الترحيل', e); }
+}
+
+function setLocked(reason, message, extra = {}) {
+  lock = Object.assign({ reason, message }, extra);
+  return lock;
+}
 
 export function load() {
   if (cache) return cache;
   let raw = null;
   try { raw = localStorage.getItem(KEY); } catch (e) { raw = null; }
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      cache = parsed && parsed.v === SCHEMA ? normalize(parsed) : migrate(parsed);
-      save();
-      return cache;
-    } catch (e) {
-      console.error('load failed', e);
-    }
+  if (!raw) { cache = emptyStore(); lock = null; save(); return cache; }
+
+  let parsed = null;
+  try { parsed = JSON.parse(raw); }
+  catch (e) {
+    try { localStorage.setItem(CORRUPT_PREFIX + Date.now(), raw); } catch (_) {}
+    lastReport = { ok: false, reason: 'corrupt', message: 'البيانات المخزنة مش سليمة — اتحفظت في نسخة منفصلة ومش هتتمسح.' };
+    setLocked('corrupt', lastReport.message);
+    cache = emptyStore();
+    return cache;
   }
-  cache = emptyStore();
+
+  const from = detectVersion(parsed);
+  if (!from) {
+    try { localStorage.setItem(CORRUPT_PREFIX + Date.now(), raw); } catch (_) {}
+    lastReport = { ok: false, reason: 'unknown_shape', message: 'شكل البيانات المخزنة مش معروف — اتحفظت في نسخة منفصلة ومش هتتمسح.' };
+    setLocked('unknown_shape', lastReport.message);
+    cache = emptyStore();
+    return cache;
+  }
+
+  if (from > SCHEMA) {
+    lastReport = { ok: false, reason: 'future', from, to: SCHEMA, message: `البيانات دي مكتوبة بنسخة أحدث من التطبيق (v${from}). التطبيق ده بيقرا لحد v${SCHEMA}، فمش هيكتب عليها.` };
+    setLocked('future', lastReport.message, { storedVersion: from });
+    cache = normalize(parsed);
+    return cache;
+  }
+
+  if (from === SCHEMA) {
+    lock = null;
+    lastReport = { ok: true, from, to: SCHEMA, steps: [] };
+    cache = normalize(parsed);
+    return cache;
+  }
+
+  backupRaw(from, raw);
+  const res = runMigrations(parsed, from);
+  lastReport = res;
+  if (!res.ok) {
+    setLocked('migration_failed', res.message, { storedVersion: from });
+    cache = normalize(parsed);      // بنعرض اللي موجود من غير ما نكتب حاجة
+    return cache;
+  }
+  lock = null;
+  cache = res.store;
   save();
   return cache;
 }
 
 function normalize(s) {
   const base = emptyStore();
-  const out = Object.assign(base, s);
-  out.settings = Object.assign(base.settings, s.settings || {});
+  const out = Object.assign({}, s);
+  out.v = Number(s && s.v) || SCHEMA;
+  out.createdAt = out.createdAt || base.createdAt;
+  out.settings = Object.assign({}, base.settings, s.settings || {});
   ['warehouses', 'products', 'customers', 'suppliers', 'customerPrices', 'receipts', 'sales', 'payments', 'returns', 'cashMovements', 'cashCounts', 'stockCounts']
     .forEach((k) => { if (!Array.isArray(out[k])) out[k] = []; });
   if (!out.warehouses.length) out.warehouses = base.warehouses;
+  out.meta = Object.assign({ schemaVersion: SCHEMA, appVersion: APP_VERSION }, s.meta || {});
+  out.meta.schemaVersion = SCHEMA;
   return out;
 }
 
 export function save() {
   if (!cache) return;
+  if (lock) { console.warn('الكتابة متوقفة: ' + lock.reason); return; }
   try { localStorage.setItem(KEY, JSON.stringify(cache)); }
   catch (e) { console.error('save failed', e); alert('مقدرتش أحفظ — المساحة ممكن تكون مليانة.'); }
 }
 
-export function setStore(next) { cache = normalize(next); save(); return cache; }
+export function setStore(next) { lock = null; cache = normalize(next); save(); return cache; }
 export function getStore() { return cache || load(); }
-export function resetStore() { cache = emptyStore(); save(); return cache; }
+export function resetStore() { lock = null; cache = emptyStore(); save(); return cache; }
+export function isLocked() { return lock; }
+
+export function getStorageStatus() {
+  return {
+    version: SCHEMA, appVersion: APP_VERSION,
+    storedVersion: cache ? Number(cache.v) : null,
+    locked: lock, report: lastReport,
+  };
+}
+
+// ---------- نسخ ما قبل الترحيل: بتتعرض وتترجع من الإعدادات ----------
+export function listBackups() {
+  const out = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (k.indexOf(BACKUP_PREFIX) === 0 || k.indexOf(CORRUPT_PREFIX) === 0) {
+        const raw = localStorage.getItem(k) || '';
+        out.push({ key: k, version: k.indexOf(BACKUP_PREFIX) === 0 ? k.slice(BACKUP_PREFIX.length) : null, size: raw.length });
+      }
+    }
+  } catch (e) { /* التخزين مش متاح */ }
+  return out.sort((a, b) => String(b.key).localeCompare(String(a.key)));
+}
+
+export function restoreBackup(key) {
+  const raw = localStorage.getItem(key);
+  if (!raw) throw new Error('النسخة دي مش موجودة');
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch (e) { throw new Error('النسخة دي مش مقروءة'); }
+  const from = detectVersion(parsed);
+  if (!from) throw new Error('النسخة دي مش مقروءة');
+  if (from > SCHEMA) throw new Error('النسخة دي من إصدار أحدث من التطبيق');
+  const res = from === SCHEMA ? { ok: true, from, to: SCHEMA, steps: [], store: normalize(parsed) } : runMigrations(parsed, from);
+  if (!res.ok) throw new Error(res.message);
+  lock = null;
+  cache = normalize(res.store);
+  lastReport = Object.assign({ restored: key }, res);
+  save();
+  return cache;
+}
+
+// ---------- سجل الترحيلات: خطوة واحدة لكل نسخة، وبتتطبق بالترتيب ----------
+// لو الشكل اتغير في المستقبل: زوّد SCHEMA واحد واكتب MIGRATIONS[الجديد]، وبس.
+const MIGRATIONS = {
+  2: (old) => migrateV1toV2(old),
+  3: (s) => migrateV2toV3(s),
+};
+
+function countsOf(s) {
+  return {
+    products: ((s.products || s.items) || []).length,
+    customers: (s.customers || []).length,
+    suppliers: (s.suppliers || []).length,
+    receipts: ((s.receipts || s.purchases) || []).length,
+    sales: (s.sales || []).length,
+    payments: (s.payments || []).length,
+    returns: (s.returns || []).length,
+    stockCounts: ((s.stockCounts || s.counts) || []).length,
+  };
+}
+
+function sumOf(arr, field) {
+  return Math.round((arr || []).reduce((t, x) => t + (Number(x && x[field]) || 0), 0) * 100) / 100;
+}
+
+function totalsOf(s) {
+  return {
+    openingQty: sumOf(s.products || s.items, 'opening'),
+    customerOpening: sumOf(s.customers, 'opening'),
+    supplierOpening: sumOf(s.suppliers, 'opening'),
+    payments: sumOf(s.payments, 'amount'),
+    openingCash: Number((s.settings || {}).openingCash) || 0,
+  };
+}
+
+// مقارنة قبل/بعد: أي نقص في عدد مستند أو في مبلغ = الترحيل ضيّع بيانات
+function verifyPreserved(before, after) {
+  const problems = [];
+  const a = countsOf(after);
+  Object.keys(before.counts).forEach((k) => {
+    if ((a[k] || 0) < before.counts[k]) problems.push(`${k}: ${before.counts[k]} → ${a[k] || 0}`);
+  });
+  const t = totalsOf(after);
+  Object.keys(before.totals).forEach((k) => {
+    if (Math.abs((t[k] || 0) - before.totals[k]) > 0.009) problems.push(`${k}: ${before.totals[k]} → ${t[k] || 0}`);
+  });
+  return problems;
+}
+
+export function runMigrations(parsed, from) {
+  const before = { counts: countsOf(parsed), totals: totalsOf(parsed) };
+  let cur;
+  const steps = [];
+  try {
+    cur = JSON.parse(JSON.stringify(parsed));
+    for (let v = from + 1; v <= SCHEMA; v++) {
+      const fn = MIGRATIONS[v];
+      if (!fn) throw new Error('مفيش خطوة ترحيل للنسخة ' + v);
+      cur = fn(cur);
+      cur.v = v;
+      steps.push(v);
+    }
+  } catch (e) {
+    return { ok: false, reason: 'migration_error', from, to: SCHEMA, steps, message: 'الترحيل فشل: ' + (e && e.message) };
+  }
+  const out = normalize(cur);
+  out.meta = Object.assign({}, out.meta, {
+    schemaVersion: SCHEMA, appVersion: APP_VERSION,
+    migratedAt: new Date().toISOString(), migratedFrom: from, migrations: steps,
+  });
+  const problems = verifyPreserved(before, out);
+  if (problems.length) {
+    return { ok: false, reason: 'lost_data', from, to: SCHEMA, steps, problems, message: 'الترحيل ضيّع بيانات (' + problems.join(' · ') + ') — اتوقف والبيانات القديمة زي ما هي.' };
+  }
+  return { ok: true, from, to: SCHEMA, steps, store: out, checks: { before, after: { counts: countsOf(out), totals: totalsOf(out) } } };
+}
+
+// ---------- ترحيل نسخة 2 ← 3: توحيد شكل المستندات + بلوك meta ----------
+// مش بيغيّر أي رقم: بيكمّل الحقول الناقصة بس (مخزن، تواريخ، معرّفات سطور).
+function migrateV2toV3(old) {
+  const s = JSON.parse(JSON.stringify(old || {}));
+  const wh = DEFAULT_WAREHOUSE;
+  s.settings = Object.assign({ businessName: 'اختبار العالمية', currency: 'ج.م', openingCash: 0, backupEveryDays: 7, lastBackup: null }, s.settings || {});
+  s.warehouses = (Array.isArray(s.warehouses) && s.warehouses.length) ? s.warehouses : [{ id: wh, name: 'المخزن الرئيسي', isDefault: true }];
+  const stamp = (d) => d.createdAt || (d.date ? String(d.date).slice(0, 10) + 'T00:00:00.000Z' : new Date().toISOString());
+  s.products = (s.products || []).map((p) => {
+    const baseUnit = p.baseUnit || (p.units && p.units[0] && p.units[0].name) || 'وحدة';
+    const units = (Array.isArray(p.units) && p.units.length ? p.units : [{ name: baseUnit, factor: 1, price: p.price, cost: p.cost }])
+      .map((u) => ({ name: u.name || baseUnit, factor: Number(u.factor) || 1, price: Number(u.price) || 0, cost: Number(u.cost) || 0 }));
+    return Object.assign({}, p, {
+      code: p.code || '', baseUnit, units,
+      cost: Number(p.cost) || 0, price: Number(p.price) || 0,
+      minQty: Number(p.minQty) || 0, opening: Number(p.opening) || 0,
+      openingDate: p.openingDate || s.createdAt || todayISO(),
+      warehouseId: p.warehouseId || wh, qty: Number(p.qty) || 0,
+    });
+  });
+  s.customers = (s.customers || []).map((c) => Object.assign({}, c, { opening: Number(c.opening) || 0 }));
+  s.suppliers = (s.suppliers || []).map((c) => Object.assign({}, c, { opening: Number(c.opening) || 0 }));
+  const docs = (arr, prefix) => (arr || []).map((d) => Object.assign({}, d, {
+    warehouseId: d.warehouseId || wh, createdAt: stamp(d),
+    lines: (d.lines || []).map((l, i) => Object.assign({}, l, { id: l.id || `${prefix}_${d.id}_${i}` })),
+  }));
+  s.receipts = docs(s.receipts, 'rl');
+  s.sales = docs(s.sales, 'sl');
+  s.returns = docs(s.returns, 'rl');
+  s.payments = (s.payments || []).map((p) => Object.assign({}, p, {
+    allocations: Array.isArray(p.allocations) ? p.allocations : [], createdAt: stamp(p),
+  }));
+  s.cashMovements = (s.cashMovements || []).map((m, i) => Object.assign({}, m, { id: m.id || `cm_${i}` }));
+  s.cashCounts = (s.cashCounts || []).map((c) => Object.assign({}, c, { createdAt: stamp(c) }));
+  s.stockCounts = (s.stockCounts || []).map((c) => Object.assign({}, c, {
+    warehouseId: c.warehouseId || wh, applied: !!c.applied, createdAt: stamp(c),
+    lines: (c.lines || []).map((l) => Object.assign({}, l, { diff: Number(l.diff) || 0 })),
+  }));
+  return s;
+}
 
 // ---------- ترحيل نسخة 1 ----------
-function migrate(old) {
+function migrateV1toV2(old) {
   const s = emptyStore();
   if (!old || typeof old !== 'object') return s;
   s.createdAt = old.createdAt || s.createdAt;
@@ -329,12 +554,43 @@ export function recordCashCount({ date, counted, note }) {
 }
 
 // ---------- نسخة احتياطية ----------
-export function exportJSON() { return JSON.stringify(getStore(), null, 2); }
+export function exportJSON() {
+  const s = getStore();
+  const out = Object.assign({}, s, {
+    v: SCHEMA,
+    meta: Object.assign({}, s.meta, { schemaVersion: SCHEMA, appVersion: APP_VERSION, exportedAt: new Date().toISOString() }),
+  });
+  return JSON.stringify(out, null, 2);
+}
 
 export function importJSON(text) {
-  const parsed = JSON.parse(text);
-  if (!parsed || (!Array.isArray(parsed.products) && !Array.isArray(parsed.items))) throw new Error('الملف مش نسخة احتياطية للتطبيق');
-  cache = parsed.v === SCHEMA ? normalize(parsed) : migrate(parsed);
+  let parsed;
+  try { parsed = JSON.parse(text); } catch (e) { throw new Error('الملف مش JSON سليم'); }
+  const from = detectVersion(parsed);
+  if (!from) throw new Error('الملف مش نسخة احتياطية للتطبيق');
+  if (from > SCHEMA) throw new Error(`الملف ده من نسخة أحدث (v${from}) من التطبيق اللي معاك (v${SCHEMA}). حدّث التطبيق الأول.`);
+
+  let next;
+  let report;
+  if (from === SCHEMA) {
+    next = normalize(parsed);
+    report = { ok: true, from, to: SCHEMA, steps: [] };
+  } else {
+    report = runMigrations(parsed, from);
+    if (!report.ok) throw new Error(report.message);
+    next = report.store;
+  }
+
+  // بنحفظ نسخة خام من الملف اللي جاي ومن البيانات الحالية قبل ما نستبدلها
+  try {
+    const cur = localStorage.getItem(KEY);
+    if (cur) localStorage.setItem(LASTGOOD_KEY, cur);
+    if (from !== SCHEMA) localStorage.setItem(BACKUP_PREFIX + from, text);
+  } catch (_) {}
+
+  lock = null;
+  cache = normalize(next);
+  lastReport = Object.assign({ imported: true }, report);
   save();
   return cache;
 }

@@ -59,6 +59,15 @@ function parse() {
 
 function render() {
   closeSheet(true);
+  const lock = db.isLocked();
+  if (lock) {
+    paintTabs('');
+    setTopbar({ title: 'البيانات مقفولة' });
+    root.innerHTML = `<div class="card"><div class="empty"><div class="big" style="color:var(--red)">${ICON.alert}</div>
+      <p>${lock.message || 'البيانات دي مش من النسخة دي من التطبيق.'}</p>
+      <p class="s">البيانات اللي على الجهاز زي ما هي — مفيش حاجة اتمسحت. متسجلش حركات جديدة لحد ما تتأكد من النسخة.</p></div></div>`;
+    return;
+  }
   const { parts, params } = parse();
   const [p0, p1, p2, p3] = parts;
   window.scrollTo(0, 0);
@@ -68,6 +77,7 @@ function render() {
     if (p0 === 'products') {
       paintTabs('products');
       if (p1 === 'new') products.form(root, ctx, null);
+      else if (p1 && p2 === 'card') products.card(root, ctx, p1);
       else if (p1 && p2 === 'edit') products.form(root, ctx, p1);
       else if (p1) products.form(root, ctx, p1);
       else products.list(root, ctx);

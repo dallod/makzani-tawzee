@@ -1,5 +1,5 @@
-import { esc, money, qty as fq, num, round2, withUnit, uid } from '../util.js';
-import { productById, rebuildStock, DEFAULT_WAREHOUSE } from '../logic.js';
+import { esc, money, qty as fq, num, withUnit, uid, fmtDate } from '../util.js';
+import { productById, productCard, rebuildStock, DEFAULT_WAREHOUSE } from '../logic.js';
 import { setTopbar, emptyState, confirmDialog, toast, badge } from '../ui.js';
 
 export function list(root, ctx) {
@@ -44,6 +44,86 @@ export function list(root, ctx) {
 
   root.querySelector('#q').addEventListener('input', (e) => paint(e.target.value));
   paint();
+}
+
+export function card(root, ctx, id) {
+  const { store, go } = ctx;
+  const data = productCard(store, id);
+  const p = data.product;
+  if (!p) {
+    setTopbar({ title: 'كارت الصنف', back: true, onBack: () => go('#/products') });
+    root.innerHTML = `<div class="card">${emptyState('📦', 'الصنف مش موجود', 'ممكن يكون اتحذف.', `<button class="btn primary" data-go="#/products">رجوع للأصناف</button>`)}</div>`;
+    root.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
+    return;
+  }
+
+  const { rows, totals } = data;
+  const curQty = totals.closing;
+  const stockVal = totals.closingValue;
+
+  setTopbar({
+    title: 'كارت الصنف',
+    sub: p.name,
+    back: true,
+    onBack: () => go('#/products/' + p.id),
+    actions: [{ act: 'edit', label: 'تعديل', onClick: () => go('#/products/' + p.id) }],
+  });
+
+  const rowsHtml = rows.length ? `<div class="card tight">
+      <div class="row" style="font-size:12px; color:var(--muted); border-bottom:1px solid var(--line, #eee); padding:8px 0;">
+        <div class="grow">الحركة</div>
+        <div style="width:72px; text-align:center">داخل/خارج</div>
+        <div style="width:72px; text-align:left">الرصيد</div>
+      </div>
+      ${rows.map((r) => {
+        const isOut = r.qty < 0;
+        const isIn = r.qty > 0;
+        const qtyLabel = (isOut ? '−' : '+') + withUnit(Math.abs(r.qty), p.baseUnit);
+        const qtyCls = r.damaged ? '' : (isOut ? 'amount-neg' : 'amount-pos');
+        const balLabel = withUnit(r.balance, p.baseUnit);
+        return `<div class="row" style="align-items:flex-start; ${r.damaged ? 'opacity:.85;' : ''}">
+          <div class="grow" style="min-width:0">
+            <div style="display:flex; align-items:flex-start; gap:6px;">
+              <div class="t" style="white-space:normal; overflow:visible; text-overflow:clip; flex:1; min-width:0;">${esc(r.label || 'حركة')}</div>
+              ${r.damaged ? `<span style="flex:0 0 auto">${badge('تالف/منتهي', 'bad')}</span>` : ''}
+            </div>
+            <div class="s" style="white-space:normal; overflow:visible; text-overflow:clip;">${fmtDate(r.date)}${r.unitCost ? ' · تكلفة ' + money(r.unitCost) : ''}</div>
+          </div>
+          <div style="width:72px; text-align:center" class="amount ${qtyCls}">${esc(qtyLabel)}</div>
+          <div style="width:72px; text-align:left">
+            <div class="amount">${esc(balLabel)}</div>
+            ${r.damaged ? '<div class="s" style="font-size:11px">مش في الرصيد</div>' : ''}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>` : `<div class="card">${emptyState('📋', 'مفيش حركات على الصنف ده', 'أي استلام أو بيع أو مرتجع أو جرد هيظهر هنا.')}</div>`;
+
+  root.innerHTML = `
+    <div class="card">
+      <div class="card-h">
+        <h2>${esc(p.name)}</h2>
+        ${badge('رصيد ' + withUnit(curQty, p.baseUnit), curQty > 0 ? 'ok' : (curQty < 0 ? 'bad' : 'warn'))}
+      </div>
+      <div class="row" style="border:0; padding:4px 0"><div class="grow s">الكود</div><div>${esc(p.code || '—')}</div></div>
+      <div class="row" style="border:0; padding:4px 0"><div class="grow s">الوحدة الأساسية</div><div>${esc(p.baseUnit || 'وحدة')}</div></div>
+      <div class="row" style="border:0; padding:4px 0"><div class="grow s">الرصيد الحالي</div><div class="amount">${esc(withUnit(curQty, p.baseUnit))}</div></div>
+      <div class="row" style="border:0; padding:4px 0"><div class="grow s">قيمة الرصيد</div><div class="amount">${money(stockVal)} ج.م</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><h2>ملخص الحركات</h2><span class="muted">${rows.length} حركة</span></div>
+      <div class="row" style="border:0; padding:4px 0"><div class="grow s">إجمالي الداخل</div><div class="amount amount-pos">+${esc(withUnit(totals.inQty, p.baseUnit))}</div></div>
+      <div class="row" style="border:0; padding:4px 0"><div class="grow s">إجمالي الخارج</div><div class="amount amount-neg">−${esc(withUnit(totals.outQty, p.baseUnit))}</div></div>
+      <div class="row" style="border:0; padding:4px 0"><div class="grow s">تالف/منتهي (خارج الرصيد)</div><div class="amount">${esc(withUnit(totals.damagedQty, p.baseUnit))}</div></div>
+      <div class="row" style="border:0; padding:4px 0"><div class="grow s">الرصيد الختامي</div><div class="amount"><b>${esc(withUnit(totals.closing, p.baseUnit))}</b></div></div>
+      <div class="row" style="border:0; padding:4px 0"><div class="grow s">قيمة الرصيد الختامي</div><div class="amount"><b>${money(totals.closingValue)} ج.م</b></div></div>
+    </div>
+
+    <h2 class="sec">الحركات بالتفصيل</h2>
+    ${rowsHtml}
+  `;
+
+  root.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
 }
 
 export function form(root, ctx, id) {
@@ -109,6 +189,7 @@ export function form(root, ctx, id) {
 
     <div class="btn-row" style="margin-bottom:14px">
       <button class="btn primary" style="flex:1" id="save">${p ? 'حفظ التعديل' : 'إضافة الصنف'}</button>
+      ${p ? `<button class="btn" id="cardBtn">كارت الصنف</button>` : ''}
       ${p ? '<button class="btn danger" id="del">حذف</button>' : ''}
     </div>`;
 
@@ -153,6 +234,7 @@ export function form(root, ctx, id) {
   };
 
   if (p) {
+    root.querySelector('#cardBtn').onclick = () => go('#/products/' + p.id + '/card');
     root.querySelector('#del').onclick = async () => {
       const used = store.receipts.some((r) => r.lines.some((l) => l.productId === p.id))
         || store.sales.some((s) => s.lines.some((l) => l.productId === p.id))
